@@ -1,4 +1,4 @@
-const VERSION = 7;                       // subir junto con la de sw.js en cada cambio
+const VERSION = 8;                       // subir junto con la de sw.js en cada cambio
 const $ = id => document.getElementById(id);
 // Si quedó guardada la pantalla de una versión anterior, se pide de nuevo.
 if (!$('version') && !location.search) location.replace(`?v=${VERSION}`);
@@ -45,10 +45,52 @@ async function guardarCopia(file, k) {
   } catch {}                             // sin espacio: se puede buscar a mano
   if (lector.hidden) pintarLista();
 }
-async function retomar(k) {
+// pendiente: nota que se quiere ver cuando hay que elegir el archivo a mano.
+let pendiente = null;
+function elegir(k, pagina) {
+  pendiente = pagina === undefined ? null : { k, pagina };
+  $('archivo').click();
+}
+async function retomar(k, pagina) {
   const blob = await copias('readonly', s => s.get(k)).catch(() => null);
-  if (blob) abrir(new File([blob], k.slice(0, k.lastIndexOf('|'))));
-  else $('archivo').click();
+  if (blob) abrir(new File([blob], k.slice(0, k.lastIndexOf('|'))), pagina);
+  else elegir(k, pagina);
+}
+async function quitar(k) {
+  const m = leerMemoria();
+  delete m[k];
+  try { localStorage.setItem('comics', JSON.stringify(m)); } catch {}
+  await copias('readwrite', s => s.delete(k)).catch(() => {});
+  await portadas('readwrite', s => s.delete(k)).catch(() => {});
+  pintarLista();
+}
+
+/* Portadas: miniatura de la primera página, en una base aparte. */
+const basePortadas = new Promise((ok, mal) => {
+  const r = indexedDB.open('portadas', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('p');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => mal(r.error);
+});
+basePortadas.catch(() => {});
+async function portadas(modo, accion) {
+  const db = await basePortadas;
+  return new Promise((ok, mal) => {
+    const t = db.transaction('p', modo), r = accion(t.objectStore('p'));
+    t.oncomplete = () => ok(r.result);
+    t.onerror = t.onabort = () => mal(t.error);
+  });
+}
+async function guardarPortada(blob, k) {
+  try {
+    const img = await createImageBitmap(blob);
+    const c = Object.assign(document.createElement('canvas'), { width: 192, height: 288 });
+    const s = Math.max(c.width / img.width, c.height / img.height);   // llena el recuadro
+    c.getContext('2d').drawImage(img, (c.width - img.width * s) / 2, 0, img.width * s, img.height * s);
+    img.close();
+    await portadas('readwrite', t => t.put(c.toDataURL('image/jpeg', .8), k));
+    if (lector.hidden) pintarLista();
+  } catch {}                             // sin portada queda el recuadro vacío
 }
 
 // Las marcas se guardan aparte: { cómic: { página: { d: destacada, n: nota } } }
@@ -66,35 +108,50 @@ const sinExtension = n => n.replace(/\.(cbr|cbz|zip|rar)$/i, '');
 const tituloDe = k => sinExtension(k.slice(0, k.lastIndexOf('|')));
 const textoMarca = (p, m) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `: ${m.n}` : ''}`;
 
-// La lista se dibuja de inmediato; las copias se consultan después.
-let guardadas = new Set();
+// La lista se dibuja de inmediato; las copias y portadas se consultan después.
+let guardadas = new Set(), miniaturas = new Map();
 function pintarLista() {
   dibujarLista();
   copias('readonly', s => s.getAllKeys()).then(k => { guardadas = new Set(k); dibujarLista(); }).catch(() => {});
+  let claves;
+  portadas('readonly', s => (claves = s.getAllKeys(), s.getAll()))
+    .then(v => { miniaturas = new Map(claves.result.map((k, i) => [k, v[i]])); dibujarLista(); }).catch(() => {});
 }
+const crear = (etiqueta, clase, texto = '') => Object.assign(document.createElement(etiqueta), { className: clase, textContent: texto });
 function dibujarLista() {
+  const abiertas = new Set([...$('lista').querySelectorAll('details[open]')].map(d => d.dataset.k));
   const items = Object.entries(leerMemoria()).sort((a, b) => b[1].fecha - a[1].fecha);
   $('lista').replaceChildren(...items.map(([k, v]) => {
-    const li = document.createElement('li'), n = document.createElement('span'), e = document.createElement('span');
-    n.textContent = tituloDe(k);
-    n.className = 'nombre';
-    e.textContent = v.leido ? 'Leído ✓' : `Página ${v.pagina + 1} de ${v.total}`;
-    li.className = v.leido ? 'leido' : '';
-    const seguir = document.createElement('button');
-    seguir.className = guardadas.has(k) ? 'btn activo' : 'btn';
-    seguir.textContent = !guardadas.has(k) ? 'Buscar' : v.leido ? '▶ Releer' : '▶ Continuar';
-    li.append(n, e, seguir);
-    li.addEventListener('click', ev => {
-      if (ev.target.closest('details')) return;
-      if (guardadas.has(k)) retomar(k); else $('archivo').click();
-    });
+    const li = crear('li', v.leido ? 'leido' : ''), portada = crear('div', 'portada'), info = crear('div', 'info');
+    if (miniaturas.has(k)) portada.style.backgroundImage = `url(${miniaturas.get(k)})`;
+    info.append(crear('span', 'nombre', tituloDe(k)), crear('span', 'estado', v.leido ? 'Leído ✓' : `Página ${v.pagina + 1} de ${v.total}`));
+    const seguir = crear('button', guardadas.has(k) ? 'btn activo' : 'btn',
+      !guardadas.has(k) ? 'Elegir archivo' : v.leido ? '▶ Releer' : '▶ Continuar');
+    const pie = crear('div', 'pie'), borrar = crear('button', 'quitar', 'Quitar');
     const marcas = listaDeMarcas(k);
     if (marcas.length) {
-      const d = document.createElement('details'), s = document.createElement('summary');
-      s.textContent = marcas.length === 1 ? '1 página marcada' : `${marcas.length} páginas marcadas`;
-      d.append(s, ...marcas.map(([p, m]) => Object.assign(document.createElement('p'), { textContent: textoMarca(p, m) })));
-      li.append(d);
+      const d = crear('details', '');
+      d.dataset.k = k;
+      d.open = abiertas.has(k);
+      d.append(crear('summary', '', marcas.length === 1 ? '1 página marcada' : `${marcas.length} páginas marcadas`),
+        ...marcas.map(([p, m]) => {
+          const b = crear('button', 'btn nota', textoMarca(p, m));
+          b.addEventListener('click', () => guardadas.has(k) ? retomar(k, p) : elegir(k, p));
+          return b;
+        }));
+      pie.append(d);
     }
+    // Quitar pide un segundo toque; las notas se conservan.
+    borrar.addEventListener('click', () => {
+      if (borrar.textContent === 'Quitar') borrar.textContent = 'Toca otra vez para quitar';
+      else quitar(k);
+    });
+    pie.append(borrar);
+    li.append(portada, info, seguir, pie);
+    li.addEventListener('click', ev => {
+      if (ev.target.closest('.pie')) return;
+      if (guardadas.has(k)) retomar(k); else elegir(k);
+    });
     return li;
   }));
 }
@@ -103,8 +160,12 @@ function dibujarLista() {
 for (const id of ['archivo', 'otro']) $(id).addEventListener('change', e => {
   const f = e.target.files[0];
   e.target.value = '';
-  if (f) abrir(f);
+  if (!f) return;
+  const destino = pendiente?.k === `${f.name}|${f.size}` ? pendiente.pagina : undefined;
+  pendiente = null;
+  abrir(f, destino);
 });
+document.querySelector('.boton').addEventListener('click', e => { if (e.target.tagName !== 'INPUT') pendiente = null; });
 
 let fallo = false, listas = 0;
 const verControles = si => { $('arriba').hidden = !si; barra.hidden = !si || !total; };
@@ -119,7 +180,7 @@ async function mantenerPantalla() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !lector.hidden) mantenerPantalla(); });
 
-function abrir(file) {
+function abrir(file, destino) {
   const yaLeyendo = !lector.hidden;
   cerrarArchivo();
   clave = `${file.name}|${file.size}`;
@@ -139,12 +200,14 @@ function abrir(file) {
       const g = leerMemoria()[clave];
       // Si quedó en la última página, vuelve a empezar desde la primera.
       actual = g && g.pagina < total - 1 ? g.pagina : 0;
+      if (destino !== undefined) actual = Math.min(destino, total - 1);
       rango.max = total;
       barra.hidden = $('arriba').hidden;
       pintar();
     } else if (data.tipo === 'pagina') {
       urls[data.i] = URL.createObjectURL(data.blob);
       listas++;
+      if (data.i === 0) guardarPortada(data.blob, k);
       if (Math.abs(data.i - actual) <= 1) pintar(false);
       if (data.i === actual) mostrarAyuda();
       if (!urls[actual]) mostrarAviso(`Abriendo… ${listas} de ${total} páginas`);
