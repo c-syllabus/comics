@@ -12,6 +12,42 @@ function guardar() {
   m[clave] = { pagina: actual, total, leido: antes.leido || actual === total - 1, fecha: Date.now() };
   try { localStorage.setItem('comics', JSON.stringify(m)); } catch {}
 }
+/* Copia de los últimos cómics dentro de la app (no en Descargas), para retomarlos. */
+const COPIAS = 3;
+const base = new Promise((ok, mal) => {
+  const r = indexedDB.open('lector', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('copias');
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => mal(r.error);
+});
+base.catch(() => {});
+async function copias(modo, accion) {
+  const db = await base;
+  return new Promise((ok, mal) => {
+    const t = db.transaction('copias', modo), r = accion(t.objectStore('copias'));
+    t.oncomplete = () => ok(r.result);
+    t.onerror = t.onabort = () => mal(t.error);
+  });
+}
+async function guardarCopia(file, k) {
+  try {
+    const claves = await copias('readonly', s => s.getAllKeys());
+    if (!claves.includes(k)) {
+      const m = leerMemoria();
+      const sobran = claves.sort((a, b) => (m[b]?.fecha || 0) - (m[a]?.fecha || 0)).slice(COPIAS - 1);
+      for (const v of sobran) await copias('readwrite', s => s.delete(v));
+      const blob = new Blob([await file.arrayBuffer()]);
+      await copias('readwrite', s => s.put(blob, k));
+    }
+  } catch {}                             // sin espacio: se puede buscar a mano
+  if (lector.hidden) pintarLista();
+}
+async function retomar(k) {
+  const blob = await copias('readonly', s => s.get(k)).catch(() => null);
+  if (blob) abrir(new File([blob], k.slice(0, k.lastIndexOf('|'))));
+  else $('archivo').click();
+}
+
 // Las marcas se guardan aparte: { cómic: { página: { d: destacada, n: nota } } }
 const leerMarcas = () => { try { return JSON.parse(localStorage.getItem('marcas')) || {}; } catch { return {}; } };
 const marcasDe = k => leerMarcas()[k] || {};
@@ -25,14 +61,22 @@ function cambiarMarca(pagina, cambios) {
 const listaDeMarcas = k => Object.entries(marcasDe(k)).map(([p, m]) => [Number(p), m]).sort((a, b) => a[0] - b[0]);
 const textoMarca = (p, m) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `: ${m.n}` : ''}`;
 
-function pintarLista() {
+async function pintarLista() {
+  const guardadas = new Set(await copias('readonly', s => s.getAllKeys()).catch(() => []));
   const items = Object.entries(leerMemoria()).sort((a, b) => b[1].fecha - a[1].fecha);
   $('lista').replaceChildren(...items.map(([k, v]) => {
     const li = document.createElement('li'), n = document.createElement('span'), e = document.createElement('span');
     n.textContent = k.slice(0, k.lastIndexOf('|'));
     e.textContent = v.leido ? 'Leído ✓' : `Página ${v.pagina + 1} de ${v.total}`;
     li.className = v.leido ? 'leido' : '';
-    li.append(n, e);
+    const seguir = document.createElement('button');
+    seguir.className = guardadas.has(k) ? 'btn activo' : 'btn';
+    seguir.textContent = !guardadas.has(k) ? 'Buscar' : v.leido ? '▶ Releer' : '▶ Continuar';
+    li.append(n, e, seguir);
+    li.addEventListener('click', ev => {
+      if (ev.target.closest('details')) return;
+      if (guardadas.has(k)) retomar(k); else $('archivo').click();
+    });
     const marcas = listaDeMarcas(k);
     if (marcas.length) {
       const d = document.createElement('details'), s = document.createElement('summary');
@@ -75,6 +119,7 @@ function abrir(file) {
   navigator.storage?.persist?.();
   document.documentElement.requestFullscreen?.().catch(() => {});
   if (!yaLeyendo) history.pushState({ leyendo: true }, '');
+  const k = clave;
   obrero = new Worker('worker.js');
   obrero.onerror = () => { fallo = true; mostrarAviso('No pude abrir este archivo. Toca el centro para volver.'); };
   obrero.onmessage = ({ data }) => {
@@ -95,7 +140,10 @@ function abrir(file) {
       fallo = true; total = 0;
       mostrarAviso(`${data.texto} Toca el centro para volver.`);
       verControles(true);
-    } else obrero.terminate();
+    } else {
+      obrero.terminate();
+      guardarCopia(file, k);
+    }
   };
   obrero.postMessage({ file });
 }
