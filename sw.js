@@ -1,5 +1,5 @@
 // Guarda la app completa de una sola versión, para que nunca se mezclen archivos.
-const CACHE = 'lector-v4';               // subir junto con VERSION de app.js en cada cambio
+const CACHE = 'lector-v5';               // subir junto con VERSION de app.js en cada cambio
 const APP = ['./', 'index.html', 'app.js', 'worker.js', 'unrar.wasm', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
