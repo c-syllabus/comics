@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14131a">
+<title>Mis cómics</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #14131a; color: #f2eee3; font: 17px/1.5 system-ui, sans-serif; overscroll-behavior: none; }
+  [hidden] { display: none !important; }
+  #inicio { max-width: 640px; margin: 0 auto; padding: 48px 24px; }
+  h1 { font-size: 28px; margin-bottom: 24px; }
+  .boton { display: block; width: 100%; padding: 18px; border: 0; border-radius: 12px; background: #ffd23f; color: #14131a; font: 600 18px system-ui, sans-serif; text-align: center; }
+  #lista { list-style: none; margin-top: 32px; }
+  #lista li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid #2c2a36; }
+  #lista span:first-child { overflow-wrap: anywhere; }
+  #lista span:last-child { white-space: nowrap; color: #a7a3b5; }
+  #lista .leido span:last-child { color: #7ddc8b; }
+  #lector { position: fixed; inset: 0; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #tira { position: absolute; inset: 0; }
+  .hoja { position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; }
+  .hoja img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; pointer-events: none; }
+  #barra { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(20,19,26,.92); }
+  #barra button { border: 0; border-radius: 8px; background: #2c2a36; color: inherit; font: inherit; padding: 10px 16px; }
+  #rango { flex: 1; accent-color: #ffd23f; height: 32px; }
+  #aviso { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); text-align: center; padding: 16px; width: 80%; color: #a7a3b5; pointer-events: none; }
+</style>
+</head>
+<body>
+<main id="inicio">
+  <h1>Mis cómics</h1>
+  <label class="boton">Abrir un CBR o CBZ
+    <input id="archivo" type="file" hidden>
+  </label>
+  <ul id="lista"></ul>
+</main>
+<section id="lector" hidden>
+  <div id="tira"><div class="hoja"><img alt=""></div><div class="hoja"><img alt=""></div><div class="hoja"><img alt=""></div></div>
+  <p id="aviso" hidden></p>
+  <nav id="barra" hidden>
+    <button id="salir">Volver</button>
+    <input id="rango" type="range" min="1" value="1" aria-label="Página">
+    <span id="contador"></span>
+  </nav>
+</section>
+<script src="app.js"></script>
+</body>
+</html>
