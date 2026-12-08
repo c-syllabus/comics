@@ -1,4 +1,4 @@
-const VERSION = 5;                       // subir junto con la de sw.js en cada cambio
+const VERSION = 6;                       // subir junto con la de sw.js en cada cambio
 const $ = id => document.getElementById(id);
 // Si quedó guardada la pantalla de una versión anterior, se pide de nuevo.
 if (!$('version') && !location.search) location.replace(`?v=${VERSION}`);

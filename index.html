@@ -6,15 +6,16 @@
 <meta name="theme-color" content="#000000">
 <title>Prexius Comic Reader</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="favicon.png">
 <style>
   :root { --ocre: #C8872E; --ocre-claro: #E3B66B; --negro: #000; --carbon: #14120F; --panel: #29251e; --gris: #8C857B; --hueso: #F2EDE4; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; background: var(--negro); color: var(--hueso); font: 17px/1.5 system-ui, sans-serif; overscroll-behavior: none; }
   [hidden] { display: none !important; }
   #inicio { max-width: 640px; margin: 0 auto; padding: 48px 24px; }
-  h1 { font-size: 34px; font-weight: 700; letter-spacing: .18em; text-align: center; line-height: 1.2; margin-bottom: 28px; }
-  h1 small { display: block; font-size: 14px; font-weight: 600; letter-spacing: .42em; color: var(--ocre); margin-top: 4px; }
+  h1 { text-align: center; margin: -16px 0 28px; }
+  h1 img { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
+  h1 small { display: block; font-size: 14px; font-weight: 600; letter-spacing: .42em; padding-left: .42em; margin-top: -18px; color: var(--ocre); }
   .boton { display: block; width: 100%; padding: 18px; border: 0; border-radius: 12px; background: var(--ocre); color: var(--negro); font: 600 18px system-ui, sans-serif; text-align: center; }
   #lista { list-style: none; margin-top: 32px; }
   #version { margin-top: 32px; text-align: center; font-size: 13px; color: var(--gris); }
@@ -52,7 +53,7 @@
 </head>
 <body>
 <main id="inicio">
-  <h1>PREXIUS <small>COMIC READER</small></h1>
+  <h1><img src="logo.svg" alt="Prexius" width="2140" height="820"><small>COMIC READER</small></h1>
   <label class="boton">Abrir un CBR o CBZ
     <input id="archivo" type="file" hidden>
   </label>
