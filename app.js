@@ -12,6 +12,19 @@ function guardar() {
   m[clave] = { pagina: actual, total, leido: antes.leido || actual === total - 1, fecha: Date.now() };
   try { localStorage.setItem('comics', JSON.stringify(m)); } catch {}
 }
+// Las marcas se guardan aparte: { cómic: { página: { d: destacada, n: nota } } }
+const leerMarcas = () => { try { return JSON.parse(localStorage.getItem('marcas')) || {}; } catch { return {}; } };
+const marcasDe = k => leerMarcas()[k] || {};
+function cambiarMarca(pagina, cambios) {
+  const todo = leerMarcas(), comic = todo[clave] || {}, m = { ...comic[pagina], ...cambios };
+  if (m.d || m.n) comic[pagina] = m; else delete comic[pagina];
+  if (Object.keys(comic).length) todo[clave] = comic; else delete todo[clave];
+  try { localStorage.setItem('marcas', JSON.stringify(todo)); }
+  catch { alert('No se pudo guardar. Puede que la tablet no tenga espacio.'); }
+}
+const listaDeMarcas = k => Object.entries(marcasDe(k)).map(([p, m]) => [Number(p), m]).sort((a, b) => a[0] - b[0]);
+const textoMarca = (p, m) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `: ${m.n}` : ''}`;
+
 function pintarLista() {
   const items = Object.entries(leerMemoria()).sort((a, b) => b[1].fecha - a[1].fecha);
   $('lista').replaceChildren(...items.map(([k, v]) => {
@@ -20,26 +33,50 @@ function pintarLista() {
     e.textContent = v.leido ? 'Leído ✓' : `Página ${v.pagina + 1} de ${v.total}`;
     li.className = v.leido ? 'leido' : '';
     li.append(n, e);
+    const marcas = listaDeMarcas(k);
+    if (marcas.length) {
+      const d = document.createElement('details'), s = document.createElement('summary');
+      s.textContent = marcas.length === 1 ? '1 página marcada' : `${marcas.length} páginas marcadas`;
+      d.append(s, ...marcas.map(([p, m]) => Object.assign(document.createElement('p'), { textContent: textoMarca(p, m) })));
+      li.append(d);
+    }
     return li;
   }));
 }
 
 /* ---------- Abrir y cerrar ---------- */
-$('archivo').addEventListener('change', e => {
+for (const id of ['archivo', 'otro']) $(id).addEventListener('change', e => {
   const f = e.target.files[0];
   e.target.value = '';
   if (f) abrir(f);
 });
 
+let fallo = false, listas = 0;
+const verControles = si => { $('arriba').hidden = !si; barra.hidden = !si || !total; };
+
+// Evita que la pantalla se apague mientras lees.
+let despierta = null;
+async function mantenerPantalla() {
+  try {
+    despierta = await navigator.wakeLock?.request('screen');
+    if (lector.hidden) despierta?.release();
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !lector.hidden) mantenerPantalla(); });
+
 function abrir(file) {
+  const yaLeyendo = !lector.hidden;
   cerrarArchivo();
   clave = `${file.name}|${file.size}`;
-  $('inicio').hidden = true; lector.hidden = false; barra.hidden = true;
+  $('titulo').textContent = file.name.replace(/\.(cbr|cbz|zip|rar)$/i, '');
+  $('inicio').hidden = true; lector.hidden = false; verControles(false);
   mostrarAviso('Abriendo…');
+  mantenerPantalla();
+  navigator.storage?.persist?.();
   document.documentElement.requestFullscreen?.().catch(() => {});
-  history.pushState({ leyendo: true }, '');
+  if (!yaLeyendo) history.pushState({ leyendo: true }, '');
   obrero = new Worker('worker.js');
-  obrero.onerror = () => mostrarAviso('No pude abrir este archivo. Toca el centro para volver.');
+  obrero.onerror = () => { fallo = true; mostrarAviso('No pude abrir este archivo. Toca el centro para volver.'); };
   obrero.onmessage = ({ data }) => {
     if (data.tipo === 'lista') {
       total = data.total; urls = new Array(total);
@@ -47,13 +84,17 @@ function abrir(file) {
       // Si quedó en la última página, vuelve a empezar desde la primera.
       actual = g && g.pagina < total - 1 ? g.pagina : 0;
       rango.max = total;
+      barra.hidden = $('arriba').hidden;
       pintar();
     } else if (data.tipo === 'pagina') {
       urls[data.i] = URL.createObjectURL(data.blob);
+      listas++;
       if (Math.abs(data.i - actual) <= 1) pintar(false);
+      if (!urls[actual]) mostrarAviso(`Abriendo… ${listas} de ${total} páginas`);
     } else if (data.tipo === 'error') {
+      fallo = true; total = 0;
       mostrarAviso(`${data.texto} Toca el centro para volver.`);
-      barra.hidden = false;
+      verControles(true);
     } else obrero.terminate();
   };
   obrero.postMessage({ file });
@@ -62,17 +103,23 @@ function abrir(file) {
 function cerrarArchivo() {
   obrero?.terminate();
   urls.forEach(u => u && URL.revokeObjectURL(u));
-  urls = []; total = 0; actual = 0;
+  urls = []; total = 0; actual = 0; listas = 0; fallo = false;
+  $('cinta').hidden = true;
   hojas.forEach(h => { const i = h.firstChild; i.removeAttribute('src'); delete i.dataset.url; i.style.visibility = 'hidden'; });
 }
 function volver() {
   cerrarArchivo();
   lector.hidden = true; $('inicio').hidden = false;
+  despierta?.release(); despierta = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   pintarLista();
 }
 $('salir').addEventListener('click', () => history.back());
-addEventListener('popstate', () => { if (!lector.hidden) volver(); });
+addEventListener('popstate', () => {
+  // El botón "atrás" de Android cierra primero la nota o la lista.
+  if (!panel.hidden) { cerrarPanel(); history.pushState({ leyendo: true }, ''); return; }
+  if (!lector.hidden) volver();
+});
 
 const mostrarAviso = t => { aviso.textContent = t; aviso.hidden = !t; };
 
@@ -108,6 +155,7 @@ function pintar(reiniciarZoom = true) {
   mostrarAviso(urls[actual] ? '' : 'Abriendo…');
   rango.value = actual + 1;
   $('contador').textContent = `${actual + 1} / ${total}`;
+  actualizarMarca();
   if (urls[actual]) guardar();
 }
 
@@ -134,6 +182,58 @@ function pasar(d) {
   });
 }
 rango.addEventListener('input', () => { actual = rango.value - 1; pintar(); });
+$('primera').addEventListener('click', () => { animando?.(); actual = 0; pintar(); });
+
+/* ---------- Destacados y notas ---------- */
+const panel = $('panel'), texto = $('texto');
+let paginaNota = 0;
+
+function actualizarMarca() {
+  const m = marcasDe(clave)[actual] || {};
+  $('cinta').hidden = !(m.d || m.n);
+  $('cinta').textContent = m.d ? '★' : '✎';
+  $('destacar').textContent = m.d ? '★ Destacada' : '☆ Destacar';
+  $('destacar').classList.toggle('activo', !!m.d);
+  $('anotar').textContent = m.n ? '✎ Ver nota' : '✎ Nota';
+}
+$('destacar').addEventListener('click', () => {
+  cambiarMarca(actual, { d: !marcasDe(clave)[actual]?.d });
+  actualizarMarca();
+});
+
+function abrirPanel(esNota) {
+  animando?.();
+  panel.hidden = false;
+  texto.hidden = $('borrarNota').hidden = !esNota;
+  $('marcadas').hidden = esNota;
+  $('cerrarPanel').textContent = esNota ? 'Guardar' : 'Cerrar';
+  $('panelTitulo').textContent = esNota ? `Nota de la página ${actual + 1}` : 'Páginas marcadas';
+}
+function cerrarPanel() {
+  panel.hidden = true;
+  texto.blur();
+  if (actualImg().naturalWidth) limitar(vista);
+  pintar(false);
+}
+$('anotar').addEventListener('click', () => {
+  abrirPanel(true);
+  paginaNota = actual;
+  texto.value = marcasDe(clave)[actual]?.n || '';
+  texto.focus();
+});
+// La nota se guarda mientras escribes, para que no se pierda.
+texto.addEventListener('input', () => cambiarMarca(paginaNota, { n: texto.value.trim() ? texto.value : '' }));
+$('borrarNota').addEventListener('click', () => { cambiarMarca(paginaNota, { n: '' }); cerrarPanel(); });
+$('cerrarPanel').addEventListener('click', cerrarPanel);
+$('verMarcas').addEventListener('click', () => {
+  abrirPanel(false);
+  const botones = listaDeMarcas(clave).filter(([p]) => p < total).map(([p, m]) => {
+    const b = Object.assign(document.createElement('button'), { className: 'btn', textContent: textoMarca(p, m) });
+    b.addEventListener('click', () => { actual = p; panel.hidden = true; pintar(); });
+    return b;
+  });
+  $('marcadas').replaceChildren(...(botones.length ? botones : ['Todavía no has marcado páginas de este cómic.']));
+});
 
 /* ---------- Zoom ---------- */
 const actualImg = () => hojas[1].firstChild;
@@ -231,7 +331,7 @@ const medio = () => {
 };
 
 lector.addEventListener('pointerdown', e => {
-  if (e.target.closest('#barra')) return;
+  if (e.target.closest('.ui')) return;
   animando?.();
   lector.setPointerCapture(e.pointerId);
   dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -295,14 +395,15 @@ function tocar(x, y, t) {
   toquePrevio = { x, y, t };
   esperaToque = setTimeout(() => {
     toquePrevio = null;
-    if (!total) return history.back();
-    barra.hidden = !barra.hidden;
+    if (fallo) return history.back();
+    verControles($('arriba').hidden);
   }, 300);
 }
 
-addEventListener('resize', () => { if (!lector.hidden && total) pintar(); });
+// Con el panel abierto no se redibuja (el teclado cambia el alto de la pantalla).
+addEventListener('resize', () => { if (!lector.hidden && panel.hidden && total) pintar(); });
 addEventListener('keydown', e => {
-  if (lector.hidden) return;
+  if (lector.hidden || !panel.hidden) return;
   if (e.key === 'ArrowRight') pasar(1);
   if (e.key === 'ArrowLeft') pasar(-1);
 });

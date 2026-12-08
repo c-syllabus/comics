@@ -15,17 +15,35 @@
   h1 { font-size: 28px; margin-bottom: 24px; }
   .boton { display: block; width: 100%; padding: 18px; border: 0; border-radius: 12px; background: #ffd23f; color: #14131a; font: 600 18px system-ui, sans-serif; text-align: center; }
   #lista { list-style: none; margin-top: 32px; }
-  #lista li { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid #2c2a36; }
-  #lista span:first-child { overflow-wrap: anywhere; }
-  #lista span:last-child { white-space: nowrap; color: #a7a3b5; }
-  #lista .leido span:last-child { color: #7ddc8b; }
+  #lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; padding: 14px 0; border-bottom: 1px solid #2c2a36; }
+  #lista details { width: 100%; color: #ffd23f; }
+  #lista summary { padding: 6px 0; }
+  #lista details p { color: #f2eee3; padding: 4px 0 4px 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #lista li > span:first-child { flex: 1; overflow-wrap: anywhere; }
+  #lista li > span:nth-child(2) { white-space: nowrap; color: #a7a3b5; }
+  #lista .leido > span:nth-child(2) { color: #7ddc8b; }
   #lector { position: fixed; inset: 0; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   #tira { position: absolute; inset: 0; }
   .hoja { position: absolute; top: 0; width: 100%; height: 100%; overflow: hidden; }
   .hoja img { position: absolute; left: 0; top: 0; transform-origin: 0 0; max-width: none; pointer-events: none; }
-  #barra { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 16px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: rgba(20,19,26,.92); }
-  #barra button { border: 0; border-radius: 8px; background: #2c2a36; color: inherit; font: inherit; padding: 10px 16px; }
-  #rango { flex: 1; accent-color: #ffd23f; height: 32px; }
+  #arriba, #barra { position: absolute; left: 0; right: 0; background: rgba(20,19,26,.94); }
+  #arriba { top: 0; display: flex; align-items: center; gap: 12px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px; }
+  #barra { bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .btn { border: 0; border-radius: 8px; background: #2c2a36; color: #f2eee3; font: inherit; padding: 11px 14px; white-space: nowrap; }
+  .btn.activo { background: #ffd23f; color: #14131a; }
+  #titulo { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: #a7a3b5; }
+  .fila { display: flex; align-items: center; gap: 8px; }
+  .botones { margin-top: 8px; flex-wrap: wrap; }
+  .botones .btn { flex: 1 1 140px; padding-left: 4px; padding-right: 4px; }
+  #cinta { position: absolute; top: 6px; right: 10px; color: #ffd23f; font-size: 28px; text-shadow: 0 0 4px #000, 0 0 2px #000; pointer-events: none; }
+  #panel { position: fixed; inset: 0; background: rgba(0,0,0,.6); padding: 16px; z-index: 2; }
+  .caja { max-width: 560px; max-height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; background: #1f1d28; border-radius: 14px; padding: 16px; }
+  .caja h2 { font-size: 19px; }
+  #texto { width: 100%; height: 140px; flex-shrink: 1; resize: none; border: 1px solid #44415a; border-radius: 8px; background: #14131a; color: inherit; font: inherit; padding: 10px; }
+  #marcadas { overflow-y: auto; min-height: 0; }
+  #marcadas .btn { display: block; width: 100%; text-align: left; margin-bottom: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .caja .fila { justify-content: flex-end; }
+  #rango { flex: 1; min-width: 0; accent-color: #ffd23f; height: 32px; }
   #aviso { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); text-align: center; padding: 16px; width: 80%; color: #a7a3b5; pointer-events: none; }
 </style>
 </head>
@@ -40,11 +58,37 @@
 <section id="lector" hidden>
   <div id="tira"><div class="hoja"><img alt=""></div><div class="hoja"><img alt=""></div><div class="hoja"><img alt=""></div></div>
   <p id="aviso" hidden></p>
-  <nav id="barra" hidden>
-    <button id="salir">Volver</button>
-    <input id="rango" type="range" min="1" value="1" aria-label="Página">
-    <span id="contador"></span>
+  <div id="cinta" hidden>★</div>
+  <header id="arriba" class="ui" hidden>
+    <button id="salir" class="btn">⌂ Inicio</button>
+    <span id="titulo"></span>
+    <label class="btn">Abrir otro
+      <input id="otro" type="file" hidden>
+    </label>
+  </header>
+  <nav id="barra" class="ui" hidden>
+    <div class="fila">
+      <input id="rango" type="range" min="1" value="1" aria-label="Página">
+      <span id="contador"></span>
+    </div>
+    <div class="fila botones">
+      <button id="primera" class="btn">⇤ Primera</button>
+      <button id="destacar" class="btn">☆ Destacar</button>
+      <button id="anotar" class="btn">✎ Nota</button>
+      <button id="verMarcas" class="btn">☰ Marcadas</button>
+    </div>
   </nav>
+</section>
+<section id="panel" hidden>
+  <div class="caja">
+    <h2 id="panelTitulo"></h2>
+    <textarea id="texto" placeholder="Escribe tu nota" aria-label="Nota de la página"></textarea>
+    <div id="marcadas"></div>
+    <div class="fila">
+      <button id="borrarNota" class="btn">Borrar nota</button>
+      <button id="cerrarPanel" class="btn activo"></button>
+    </div>
+  </div>
 </section>
 <script src="app.js"></script>
 </body>
