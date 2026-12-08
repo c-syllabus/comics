@@ -1,4 +1,8 @@
+const VERSION = 4;                       // subir junto con la de sw.js en cada cambio
 const $ = id => document.getElementById(id);
+// Si quedó guardada la pantalla de una versión anterior, se pide de nuevo.
+if (!$('version') && !location.search) location.replace(`?v=${VERSION}`);
+addEventListener('error', e => { if ($('version')) $('version').textContent = `Versión ${VERSION}. Error: ${e.message}`; });
 const lector = $('lector'), tira = $('tira'), aviso = $('aviso'), barra = $('barra'), rango = $('rango');
 let hojas = [...tira.children];          // [anterior, actual, siguiente]
 let obrero, urls = [], total = 0, actual = 0, clave = '';
@@ -36,8 +40,7 @@ async function guardarCopia(file, k) {
       const m = leerMemoria();
       const sobran = claves.sort((a, b) => (m[b]?.fecha || 0) - (m[a]?.fecha || 0)).slice(COPIAS - 1);
       for (const v of sobran) await copias('readwrite', s => s.delete(v));
-      const blob = new Blob([await file.arrayBuffer()]);
-      await copias('readwrite', s => s.put(blob, k));
+      await copias('readwrite', s => s.put(file, k));   // sin cargarlo entero en memoria
     }
   } catch {}                             // sin espacio: se puede buscar a mano
   if (lector.hidden) pintarLista();
@@ -61,8 +64,13 @@ function cambiarMarca(pagina, cambios) {
 const listaDeMarcas = k => Object.entries(marcasDe(k)).map(([p, m]) => [Number(p), m]).sort((a, b) => a[0] - b[0]);
 const textoMarca = (p, m) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `: ${m.n}` : ''}`;
 
-async function pintarLista() {
-  const guardadas = new Set(await copias('readonly', s => s.getAllKeys()).catch(() => []));
+// La lista se dibuja de inmediato; las copias se consultan después.
+let guardadas = new Set();
+function pintarLista() {
+  dibujarLista();
+  copias('readonly', s => s.getAllKeys()).then(k => { guardadas = new Set(k); dibujarLista(); }).catch(() => {});
+}
+function dibujarLista() {
   const items = Object.entries(leerMemoria()).sort((a, b) => b[1].fecha - a[1].fecha);
   $('lista').replaceChildren(...items.map(([k, v]) => {
     const li = document.createElement('li'), n = document.createElement('span'), e = document.createElement('span');
@@ -456,5 +464,11 @@ addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft') pasar(-1);
 });
 
+$('version').textContent = `Versión ${VERSION}`;
 pintarLista();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) {
+  // Cuando llega una versión nueva, se aplica sola si estás en el inicio.
+  const habia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (habia && lector.hidden) location.reload(); });
+  navigator.serviceWorker.register('sw.js');
+}
