@@ -1,5 +1,5 @@
 // Guarda la app completa de una sola versión, para que nunca se mezclen archivos.
-const CACHE = 'lector-v6';               // subir junto con VERSION de app.js en cada cambio
+const CACHE = 'lector-v7';               // subir junto con VERSION de app.js en cada cambio
 const APP = ['./', 'index.html', 'app.js', 'worker.js', 'unrar.wasm', 'manifest.webmanifest', 'prexius-192.png', 'prexius-512.png', 'favicon.png', 'logo.svg'];
 
 self.addEventListener('install', e => {

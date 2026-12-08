@@ -1,4 +1,4 @@
-const VERSION = 6;                       // subir junto con la de sw.js en cada cambio
+const VERSION = 7;                       // subir junto con la de sw.js en cada cambio
 const $ = id => document.getElementById(id);
 // Si quedó guardada la pantalla de una versión anterior, se pide de nuevo.
 if (!$('version') && !location.search) location.replace(`?v=${VERSION}`);
@@ -62,6 +62,8 @@ function cambiarMarca(pagina, cambios) {
   catch { alert('No se pudo guardar. Puede que la tablet no tenga espacio.'); }
 }
 const listaDeMarcas = k => Object.entries(marcasDe(k)).map(([p, m]) => [Number(p), m]).sort((a, b) => a[0] - b[0]);
+const sinExtension = n => n.replace(/\.(cbr|cbz|zip|rar)$/i, '');
+const tituloDe = k => sinExtension(k.slice(0, k.lastIndexOf('|')));
 const textoMarca = (p, m) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `: ${m.n}` : ''}`;
 
 // La lista se dibuja de inmediato; las copias se consultan después.
@@ -74,7 +76,8 @@ function dibujarLista() {
   const items = Object.entries(leerMemoria()).sort((a, b) => b[1].fecha - a[1].fecha);
   $('lista').replaceChildren(...items.map(([k, v]) => {
     const li = document.createElement('li'), n = document.createElement('span'), e = document.createElement('span');
-    n.textContent = k.slice(0, k.lastIndexOf('|'));
+    n.textContent = tituloDe(k);
+    n.className = 'nombre';
     e.textContent = v.leido ? 'Leído ✓' : `Página ${v.pagina + 1} de ${v.total}`;
     li.className = v.leido ? 'leido' : '';
     const seguir = document.createElement('button');
@@ -120,7 +123,7 @@ function abrir(file) {
   const yaLeyendo = !lector.hidden;
   cerrarArchivo();
   clave = `${file.name}|${file.size}`;
-  $('titulo').textContent = file.name.replace(/\.(cbr|cbz|zip|rar)$/i, '');
+  $('titulo').textContent = sinExtension(file.name);
   $('inicio').hidden = true; lector.hidden = false; verControles(false);
   mostrarAviso('Abriendo…');
   mantenerPantalla();
@@ -143,6 +146,7 @@ function abrir(file) {
       urls[data.i] = URL.createObjectURL(data.blob);
       listas++;
       if (Math.abs(data.i - actual) <= 1) pintar(false);
+      if (data.i === actual) mostrarAyuda();
       if (!urls[actual]) mostrarAviso(`Abriendo… ${listas} de ${total} páginas`);
     } else if (data.tipo === 'error') {
       fallo = true; total = 0;
@@ -230,7 +234,11 @@ function deslizar(x, alTerminar) {
 function pasar(d) {
   animando?.();
   const j = actual + d;
-  if (j < 0 || j >= total) return deslizar(0);
+  if (j < 0 || j >= total) {
+    deslizar(0);
+    if (total && j >= total) abrirPanel('fin');
+    return;
+  }
   deslizar(-d * ancho(), () => {
     if (d > 0) hojas.push(hojas.shift()); else hojas.unshift(hojas.pop());
     actual = j;
@@ -257,13 +265,35 @@ $('destacar').addEventListener('click', () => {
   actualizarMarca();
 });
 
-function abrirPanel(esNota) {
+// El mismo recuadro sirve para la nota, las marcadas, la ayuda y el final.
+let tipoPanel = '';
+function abrirPanel(tipo) {
   animando?.();
+  tipoPanel = tipo;
   panel.hidden = false;
-  texto.hidden = $('borrarNota').hidden = !esNota;
-  $('marcadas').hidden = esNota;
-  $('cerrarPanel').textContent = esNota ? 'Guardar' : 'Cerrar';
-  $('panelTitulo').textContent = esNota ? `Nota de la página ${actual + 1}` : 'Páginas marcadas';
+  texto.hidden = tipo !== 'nota';
+  $('marcadas').hidden = tipo !== 'marcas';
+  $('ayuda').hidden = tipo !== 'ayuda' && tipo !== 'fin';
+  const borrar = $('borrarNota');
+  borrar.hidden = tipo !== 'nota' && tipo !== 'fin';
+  borrar.textContent = tipo === 'fin' ? 'Volver al inicio' : 'Borrar nota';
+  $('cerrarPanel').textContent = { nota: 'Guardar', marcas: 'Cerrar', ayuda: 'Entendido', fin: 'Seguir aquí' }[tipo];
+  $('panelTitulo').textContent = { nota: `Nota de la página ${actual + 1}`, marcas: 'Páginas marcadas', ayuda: 'Cómo se lee', fin: 'Terminaste' }[tipo];
+  if (tipo === 'fin') $('ayuda').textContent = 'Llegaste a la última página.';
+  if (tipo === 'ayuda') $('ayuda').textContent = [
+    'Pasar página: desliza o toca un borde.',
+    'Ver los controles: toca el centro.',
+    'Acercar una viñeta: toca dos veces. Repite para volver.',
+    'Ampliar a tu gusto: pellizca.'
+  ].join('\n');
+}
+// La ayuda aparece una sola vez, con la primera página que se abre.
+function mostrarAyuda() {
+  try {
+    if (localStorage.getItem('ayuda') || !panel.hidden) return;
+    localStorage.setItem('ayuda', '1');
+  } catch { return; }
+  abrirPanel('ayuda');
 }
 function cerrarPanel() {
   panel.hidden = true;
@@ -272,17 +302,24 @@ function cerrarPanel() {
   pintar(false);
 }
 $('anotar').addEventListener('click', () => {
-  abrirPanel(true);
+  abrirPanel('nota');
   paginaNota = actual;
   texto.value = marcasDe(clave)[actual]?.n || '';
   texto.focus();
 });
 // La nota se guarda mientras escribes, para que no se pierda.
 texto.addEventListener('input', () => cambiarMarca(paginaNota, { n: texto.value.trim() ? texto.value : '' }));
-$('borrarNota').addEventListener('click', () => { cambiarMarca(paginaNota, { n: '' }); cerrarPanel(); });
+// Borrar pide un segundo toque.
+$('borrarNota').addEventListener('click', () => {
+  if (tipoPanel === 'fin') { panel.hidden = true; return history.back(); }
+  const b = $('borrarNota');
+  if (b.textContent === 'Borrar nota') { b.textContent = 'Toca otra vez para borrar'; return; }
+  cambiarMarca(paginaNota, { n: '' });
+  cerrarPanel();
+});
 $('cerrarPanel').addEventListener('click', cerrarPanel);
 $('verMarcas').addEventListener('click', () => {
-  abrirPanel(false);
+  abrirPanel('marcas');
   const botones = listaDeMarcas(clave).filter(([p]) => p < total).map(([p, m]) => {
     const b = Object.assign(document.createElement('button'), { className: 'btn', textContent: textoMarca(p, m) });
     b.addEventListener('click', () => { actual = p; panel.hidden = true; pintar(); });
@@ -462,6 +499,70 @@ addEventListener('keydown', e => {
   if (lector.hidden || !panel.hidden) return;
   if (e.key === 'ArrowRight') pasar(1);
   if (e.key === 'ArrowLeft') pasar(-1);
+});
+
+/* ---------- Respaldo de notas ---------- */
+// Un archivo .md legible; al final lleva los mismos datos para poder recuperarlos.
+const avisar = t => $('mensaje').textContent = t;
+const dia = f => new Date(f).toLocaleDateString('es-CL');
+$('exportar').addEventListener('click', () => {
+  const marcas = leerMarcas(), memoria = leerMemoria(), claves = Object.keys(marcas);
+  if (!claves.length) return avisar('Todavía no tienes notas ni páginas destacadas.');
+  const comics = {};
+  const fichas = claves.map(k => {
+    const v = memoria[k];
+    if (v) comics[k] = v;
+    const datos = [
+      `## ${tituloDe(k)}`,
+      `- Archivo: ${k.slice(0, k.lastIndexOf('|'))}`,
+      ...(v ? [`- Estado: ${v.leido ? 'leído' : `en la página ${v.pagina + 1}`}`, `- Última lectura: ${dia(v.fecha)}`, `- Páginas: ${v.total}`] : [])
+    ].join('\n');
+    const paginas = listaDeMarcas(k).map(([p, m]) => `${m.d ? '★ ' : ''}Página ${p + 1}${m.n ? `\n${m.n}` : ''}`);
+    return [datos, ...paginas].join('\n\n');
+  });
+  const datos = JSON.stringify({ marcas, comics }).replace(/>/g, '\\u003e');
+  const md = `# Notas de Prexius Comic Reader\n\nExportadas el ${dia(Date.now())}\n\n${fichas.join('\n\n')}\n\n<!-- prexius ${datos} -->\n`;
+  const hoy = new Date(), dos = n => String(n).padStart(2, '0');
+  const nombre = `prexius-notas-${hoy.getFullYear()}-${dos(hoy.getMonth() + 1)}-${dos(hoy.getDate())}.md`;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: nombre });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  avisar(`Se descargó ${nombre}. Guárdalo en tu Drive.`);
+});
+
+// Suma lo del archivo a lo que ya hay, sin borrar nada.
+function sumarRespaldo({ marcas, comics }) {
+  const todo = leerMarcas(), memoria = leerMemoria();
+  let paginas = 0;
+  for (const [k, comic] of Object.entries(marcas)) {
+    if (!k.includes('|')) continue;
+    const mio = todo[k] || {};
+    for (const [p, m] of Object.entries(comic)) {
+      if (!/^\d+$/.test(p)) continue;
+      const antes = mio[p] || {}, a = antes.n || '', b = typeof m.n === 'string' ? m.n : '';
+      const n = a.includes(b) ? a : b.includes(a) ? b : `${a}\n\n${b}`;
+      const d = !!(antes.d || m.d);
+      if (d || n) { mio[p] = { d, n }; paginas++; }
+    }
+    if (Object.keys(mio).length) todo[k] = mio;
+    const v = comics?.[k];
+    if (!memoria[k] && v && [v.pagina, v.total, v.fecha].every(Number.isFinite))
+      memoria[k] = { pagina: v.pagina, total: v.total, leido: !!v.leido, fecha: v.fecha };
+  }
+  localStorage.setItem('marcas', JSON.stringify(todo));
+  localStorage.setItem('comics', JSON.stringify(memoria));
+  return paginas;
+}
+$('recuperar').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const hallado = (await f.text()).match(/<!-- prexius (\{.*\}) -->\s*$/);
+    const n = sumarRespaldo(JSON.parse(hallado[1]));
+    pintarLista();
+    avisar(n === 1 ? 'Se recuperó 1 página marcada.' : `Se recuperaron ${n} páginas marcadas.`);
+  } catch { avisar('No pude leer ese archivo. Elige uno exportado desde esta app.'); }
 });
 
 $('version').textContent = `Versión ${VERSION}`;
